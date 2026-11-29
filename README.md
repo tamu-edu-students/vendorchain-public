@@ -1,8 +1,12 @@
 # VendorChain
 
+Companion tool to **"VENDORCHAIN: A SoK of Vendor-Induced Breaches"** (CSCE 703 Cybersecurity Risk, Texas A&M University, Fall 2026).
+
+**Team:** Aastha Patel, Archit Panwar, Gagan Kumar Prathapaneni, Sanjit Sahu, Shreya Sahni, Vasudha Devarakonda
+
 Multi-user third-party risk scoring for small businesses. List the vendors you depend on; VendorChain ranks which would hurt you most if compromised — **alone** and **through the trust chain** — and recommends remove / limit / watch.
 
-Built as a SoK guided implementation: hexagonal Python core, FastAPI web UI, SQLite system of record seeded from a versioned JSON vendor-intel catalog.
+Hexagonal Python core, FastAPI web UI, and a SQLite store seeded from a versioned JSON vendor catalog.
 
 ## Features
 
@@ -83,6 +87,17 @@ vendorchain-eval --fixture target_2013_preincident.json --db sqlite:///data/eval
 
 Writes CSV / Markdown / JSON comparing standalone vs chain ranks (and ground-truth top-k hits).
 
+### Reproducing the paper
+
+| Paper | How to reproduce |
+|---|---|
+| Table IV: Target pre-incident view, Target replay, River Bend Bistro | `vendorchain-eval` (writes `data/eval_out/`) |
+| Table IV: Bowling center (11 vendors, 15 links) | Web app → sign up with criticality "Somewhat bad" (0.6) → upload `data/samples/pin-palace-bowling-vendors.csv` |
+| RQ3 what-if results | Web app → **Try a fix** on the vendor named in the paper |
+| Unit and integration checks | `pytest -q` (36 tests) |
+
+Results in the paper were produced at commit `546551b`.
+
 ## CSV format
 
 | Column | Required | Meaning |
@@ -106,15 +121,15 @@ Kaseya VSA,it_support,remote_admin,credentials|internal,kaseya,Local IT MSP,0.9
 
 Weights and constants live in `data/scoring_models/v1.yaml`.
 
-**Standalone risk** is a weighted geometric mean of three factors (weights 0.35 / 0.35 / 0.30):
-- **Access**: privilege level, role and data sensitivity, reduced by controls
-- **Weakness (w)**: catalog breach history, certifications and MFA posture (unknown vendors are scored conservatively)
+**Standalone risk (R_v)** is a weighted geometric mean of three factors (weights 0.35 / 0.35 / 0.30):
+- **Access (A)**: privilege level, role and data sensitivity, reduced by controls
+- **Weakness (W)**: catalog breach history, certifications and MFA posture (unknown vendors are scored conservatively)
 - **Damage (D)**: data sensitivity, the business's criticality, and boosts for customer data and remote/IT roles
 
 **Chain risk** applies the same formula to chain-aware inputs. An edge `u → v` means a compromise of `u` can reach `v`.
-- **Likelihood:** noisy-OR over inbound trust, `P_v = 1 − (1 − w_v) · Π_{u→v} (1 − P_u · strength · damping)`. On cycles, each vendor's inputs are computed with the vendor itself removed, so its own weakness can't echo back into it.
-- **Reach:** `R_v = max(D_v, max_{v→w} strength · R_w)`; reaching your business is worth its criticality.
-- **Chain risk** = `geometric_mean(access, max(w, P), max(D, R))`, never below standalone.
+- **Likelihood (P_v):** noisy-OR over inbound trust, `P_v = 1 − (1 − W_v) · Π_{u→v} (1 − P_u · strength · damping)`. On cycles, each vendor's inputs are computed with the vendor itself removed, so its own weakness can't echo back into it.
+- **Reach (E_v):** `E_v = max(D_v, max_{v→w} strength · E_w)`; reaching your business is worth its criticality.
+- **Chain risk (R̂_v)** = `max(R_v, geometric_mean(A_v, P_v, E_v))`, where `R_v` is standalone risk.
 
 **Recommendations** (`domain/policies.py`): *remove* if chain ≥ 0.75 or standalone ≥ 0.70; *limit* if chain ≥ 0.45 or standalone ≥ 0.40; otherwise *watch*. Remote-admin vendors are at least *limit*. Control suggestions depend on access, role and inherited likelihood (`chain_influx`).
 
@@ -175,6 +190,7 @@ src/vendorchain/
   adapters/cli/     vendorchain-eval
 data/catalog/       vendors_v1.json
 data/fixtures/      restaurant.json, target_2013.json, target_2013_preincident.json
+data/samples/       CSV template, demo CSV, pin-palace-bowling-vendors.csv (paper's bowling center)
 data/scoring_models/v1.yaml
 tests/unit/         scoring and chain propagation
 tests/integration/  auth/orgs, CSV import, assessment, sign-up, business settings
