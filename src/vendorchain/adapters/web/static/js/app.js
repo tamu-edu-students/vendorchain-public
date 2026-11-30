@@ -68,6 +68,9 @@ function $(id) { return document.getElementById(id); }
 async function showView(name) {
   document.querySelectorAll("main > section").forEach((s) => s.classList.add("hidden"));
   const setup = !state.orgId || state.addingOrg;
+  // The "sample example" banner belongs to the example's own pages, not the add-business form.
+  const current = state.me?.orgs?.find((o) => o.id === state.orgId);
+  $("example-banner").classList.toggle("hidden", setup || !current || !isExampleOrg(current.name));
   if (setup) {
     $("view-setup").classList.remove("hidden");
     $("cancel-add-org").classList.toggle("hidden", !state.orgId);
@@ -241,6 +244,10 @@ async function loadMe() {
     if (real) {
       state.realOrgId = real.id;
       localStorage.setItem("vc_real_org", real.id);
+    } else {
+      // A business remembered from another account or an old database is not ours.
+      state.realOrgId = null;
+      localStorage.removeItem("vc_real_org");
     }
     state.orgId = localStorage.getItem("vc_org") || (real ? real.id : state.me.orgs[0].id);
     if (!state.me.orgs.find((o) => o.id === state.orgId)) {
@@ -384,14 +391,20 @@ $("org-select").onchange = async (e) => {
 };
 
 $("back-to-mine").onclick = async () => {
+  // Only trust a remembered business if this account still has it.
+  const mine = (id) => state.me.orgs.find((o) => o.id === id && !isExampleOrg(o.name));
   const real =
-    state.realOrgId ||
-    (state.me.orgs.find((o) => !isExampleOrg(o.name)) || {}).id;
-  if (!real) return;
+    (mine(state.realOrgId) || state.me.orgs.find((o) => !isExampleOrg(o.name)) || {}).id;
+  if (!real) {
+    // No business of their own yet (e.g. "Skip for now" at sign-up): open the add-business form.
+    $("add-org").click();
+    return;
+  }
   state.orgId = real;
+  state.addingOrg = false;
   $("org-select").value = real;
   localStorage.setItem("vc_org", real);
-  await refreshOrgData();
+  await refreshOrgData({ clearRun: true });
   showView("home");
 };
 
